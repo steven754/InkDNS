@@ -1,0 +1,324 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>墨析 InkDNS</title><style>
+*{box-sizing:border-box;margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+body{background:#eef1f6;color:#1f2733}
+.app{display:flex;min-height:100vh}
+.side{width:210px;background:#fff;border-right:1px solid #e3e8f0;padding:20px 14px;flex:none}
+.logo{display:flex;gap:10px;align-items:center;padding:4px 8px 18px}
+.logo img{width:38px;height:38px;border-radius:10px}
+.logo b{font-size:17px}.logo small{display:block;color:#8a94a6;font-size:11px}
+.nav a{display:flex;gap:9px;padding:10px 12px;border-radius:9px;color:#3c4657;text-decoration:none;font-size:14px;margin:2px 0;cursor:pointer}
+.nav a.on{background:#e8f0fe;color:#1a66d2;font-weight:600}
+.main{flex:1;padding:22px 26px 90px;min-width:0;max-width:1180px}
+.head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+h1{font-size:21px}.sub{color:#8a94a6;font-size:13px;margin-top:3px;line-height:1.6}
+.btn{background:#1a66d2;color:#fff;border:0;padding:9px 16px;border-radius:9px;font-size:14px;cursor:pointer}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.ghost{background:#fff;color:#3c4657;border:1px solid #d7dee9}
+.btn.danger{background:#c8402a}
+.btn.small{padding:5px 11px;font-size:13px}
+.card{background:#fff;border:1px solid #e3e8f0;border-radius:14px;padding:18px;margin-top:16px}
+.domains{display:flex;gap:10px;flex-wrap:wrap}
+.dom{border:1.5px solid #d7dee9;border-radius:11px;padding:10px 16px;font-size:14px;cursor:pointer;background:#fff}
+.dom.on{border-color:#1a66d2;background:#e8f0fe;color:#1a66d2;font-weight:600}
+.dom small{display:block;color:#8a94a6;font-weight:400}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}
+th{color:#8a94a6;text-align:left;font-weight:500;padding:9px 8px;border-bottom:1px solid #edf0f5;white-space:nowrap}
+td{padding:11px 8px;border-bottom:1px solid #f2f4f8;word-break:break-all;vertical-align:top}
+.tag{white-space:nowrap;font-size:12px;padding:2px 8px;border-radius:20px;background:#eef3fb;color:#1a66d2}
+.tag.ok{background:#e6f5ec;color:#178a4c}.tag.warn{background:#fdf0e3;color:#c26a00}
+.sync{border:1.5px dashed #b9cdf0;background:#f6f9ff}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.inp{border:1px solid #d7dee9;border-radius:9px;padding:9px 12px;font-size:14px;background:#fff;min-width:0}
+.preview{margin-top:14px;background:#fff;border:1px solid #e3e8f0;border-radius:11px;padding:13px 15px;font-size:14px;line-height:1.9}
+.add{color:#178a4c}.fix{color:#c26a00}.del{color:#c8402a}.keep{color:#8a94a6}
+.mono{font-family:ui-monospace,monospace}
+.banner{background:#fdf0e3;border:1px solid #f0d9b5;color:#8a5a00;border-radius:12px;padding:14px 16px;margin-top:16px;font-size:14px;line-height:1.7}
+.err{background:#fdecea;border-color:#f3c2bc;color:#a02c1d}
+.okbox{background:#e6f5ec;border-color:#bfe6cf;color:#116b3a}
+.steps{font-size:14px;line-height:2;padding-left:22px}
+.steps code,.policy{background:#f2f4f8;border-radius:6px;padding:1px 6px;font-family:ui-monospace,monospace;font-size:13px}
+.policy{display:block;padding:12px 14px;white-space:pre;overflow:auto;line-height:1.6;margin:8px 0}
+label.f{display:block;font-size:13px;color:#3c4657;margin:12px 0 5px}
+label.f .inp{width:100%;margin-top:5px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.modal{position:fixed;inset:0;background:rgba(20,26,36,.45);display:none;place-items:center;z-index:20;padding:16px}
+.modal.open{display:grid}
+.sheet{background:#fff;border-radius:16px;padding:22px;width:100%;max-width:480px;max-height:92vh;overflow:auto}
+.bottom{display:none}
+.hidden{display:none!important}
+a{color:#1a66d2}
+@media(max-width:640px){.side{display:none}.main{padding:16px 14px 86px}table{font-size:13px}td,th{padding:10px 5px}td.mono{word-break:normal;overflow-wrap:anywhere}
+th:nth-child(4),td:nth-child(4),th:nth-child(5),td:nth-child(5){display:none}
+.grid{grid-template-columns:1fr}
+.bottom{display:flex;position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #e3e8f0;padding:9px 0 calc(9px + env(safe-area-inset-bottom));z-index:10}
+.bottom a{flex:1;text-align:center;color:#8a94a6;text-decoration:none;font-size:12px;cursor:pointer}
+.bottom a.on{color:#1a66d2;font-weight:600}}
+</style></head><body><div class="app">
+<aside class="side"><div class="logo"><img src="icon.png" alt=""><div><b>墨析</b><small>InkDNS · 阿里云解析</small></div></div>
+<nav class="nav" id="sidenav">
+<a data-tab="records" class="on">解析记录</a><a data-tab="sync">一键同步</a>
+<a data-tab="changes">变更记录</a><a data-tab="settings">设置</a></nav></aside>
+<main class="main">
+<div class="head"><div><h1 id="title">解析记录</h1>
+<div class="sub">阿里云云解析 · 增删改查，一键同步先预览再执行</div></div>
+<div class="row" id="headbtns"><button class="btn ghost" onclick="refreshAll()">刷新</button>
+<button class="btn" onclick="openRecord()">＋ 新增记录</button></div></div>
+<div id="msg"></div>
+
+<section id="tab-records">
+<div class="card"><div class="domains" id="domains"><span class="sub">加载中…</span></div>
+<div style="overflow:auto"><table><thead><tr><th>主机记录</th><th>类型</th><th>记录值</th><th>TTL</th><th>状态</th><th>操作</th></tr></thead>
+<tbody id="records"><tr><td colspan="6" class="sub">加载中…</td></tr></tbody></table></div></div>
+</section>
+
+<section id="tab-sync" class="hidden">
+<div class="card sync"><b>一键同步</b>
+<div class="sub">选域名、填子域名和目标 IP，自动新增 A 记录、修正不一致的值、删除冲突的旧 CNAME/AAAA。先预览，确认后才执行。</div>
+<div class="row" style="margin-top:13px">
+<select class="inp" id="sync-domain" onchange="pickSyncDomain(this.value)" title="选择域名"><option value="">配置 AccessKey 后选择域名</option></select>
+<input class="inp" id="sync-rr" placeholder="子域名，如 nas" size="12"><span id="sync-domain-label">.域名</span>
+<span class="tag">A 记录</span>
+<input class="inp mono" id="sync-ip" placeholder="目标 IP，如 203.0.113.23" size="18">
+<input class="inp" id="sync-ttl" type="number" value="600" min="60" max="86400" size="6" title="TTL 秒">
+<button class="btn" onclick="previewSync()">预览变更</button></div>
+<div id="sync-preview"></div></div>
+<div class="card"><b>说明</b><div class="sub">
+适用于把子域名指向某个公网 IP 的场景，例如 PassNAT 穿透时填隧道详情里的节点 IP。同步只动所选域名下这个子域名的 A/CNAME/AAAA 记录，
+TXT、MX 等其他记录不碰。执行时会重新拉取最新记录再算一遍，避免预览后被别人改过。</div></div>
+</section>
+
+<section id="tab-changes" class="hidden">
+<div class="card"><div style="overflow:auto"><table>
+<thead><tr><th>时间</th><th>操作</th><th>域名</th><th>详情</th><th>结果</th></tr></thead>
+<tbody id="changes"><tr><td colspan="5" class="sub">加载中…</td></tr></tbody></table></div></div>
+</section>
+
+<section id="tab-settings" class="hidden">
+<div class="card"><b>AccessKey</b>
+<div class="sub" id="key-state">加载中…</div>
+<label class="f">AccessKey ID<input class="inp mono" id="key-id" autocomplete="off" placeholder="LTAI…"></label>
+<label class="f">AccessKey Secret<input class="inp mono" id="key-secret" type="password" autocomplete="off" placeholder="只在保存时提交，加密存 NAS 本地"></label>
+<div class="row" style="margin-top:14px"><button class="btn" onclick="saveKey()">验证并保存</button>
+<button class="btn ghost" onclick="clearKey()">清除已保存的 Key</button></div>
+<div class="sub" style="margin-top:10px">保存前会先调一次云解析验证，验证不过不保存。请用 RAM 子用户的 Key，不要用主账号的。</div></div>
+
+<div class="card"><b>没有 RAM 子用户 AccessKey？照着做（约 3 分钟）</b>
+<ol class="steps">
+<li>打开阿里云 RAM 控制台 <a href="https://ram.console.aliyun.com/users" target="_blank" rel="noopener">ram.console.aliyun.com/users</a>，点「创建用户」。</li>
+<li>登录名称填 <code>inkdns</code>，访问方式只勾「OpenAPI 调用访问」（不要勾控制台登录），确定。</li>
+<li>在用户列表点 <code>inkdns</code> →「权限管理」→「新增授权」→ 选「自定义策略」→「创建自定义策略」，策略名称填 <code>InkDNS</code>，把下面这段 JSON 粘进去保存，再选中它授权。</li>
+</ol>
+<code class="policy" id="policy">{
+  "Version": "1",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": [
+      "alidns:DescribeDomains",
+      "alidns:DescribeDomainRecords",
+      "alidns:AddDomainRecord",
+      "alidns:UpdateDomainRecord",
+      "alidns:DeleteDomainRecord"
+    ],
+    "Resource": "*"
+  }]
+}</code>
+<button class="btn ghost small" onclick="copyPolicy()">复制策略 JSON</button>
+<ol class="steps" start="4" style="margin-top:8px">
+<li>回到 <code>inkdns</code> 用户详情 →「认证管理」→「创建 AccessKey」，把 AccessKey ID 和 Secret 复制下来（Secret 只显示一次）。</li>
+<li>把 ID 和 Secret 填到上面，点「验证并保存」。</li>
+</ol>
+<div class="sub">这个子用户只能管云解析记录，动不了服务器、域名购买等其他资源；不用了在 RAM 里禁用或删除即可。</div></div>
+</section>
+</main></div>
+<nav class="bottom" id="bottomnav">
+<a data-tab="records" class="on">记录</a><a data-tab="sync">同步</a>
+<a data-tab="changes">变更</a><a data-tab="settings">设置</a></nav>
+
+<div class="modal" id="record-modal"><div class="sheet">
+<b id="record-title">新增记录</b>
+<div class="grid">
+<label class="f">主机记录<input class="inp" id="rec-rr" placeholder="nas，根域名填 @"></label>
+<label class="f">类型<select class="inp" id="rec-type">
+<option>A</option><option>AAAA</option><option>CNAME</option><option>TXT</option>
+<option>MX</option><option>NS</option><option>SRV</option><option>CAA</option></select></label>
+</div>
+<label class="f">记录值<input class="inp mono" id="rec-value" placeholder="IP / 域名 / 文本"></label>
+<div class="grid">
+<label class="f">TTL（秒）<input class="inp" id="rec-ttl" type="number" value="600" min="60" max="86400"></label>
+<label class="f">解析线路<input class="inp" id="rec-line" value="default"></label>
+</div>
+<div class="row" style="margin-top:16px;justify-content:flex-end">
+<button class="btn ghost" onclick="closeRecord()">取消</button>
+<button class="btn" onclick="saveRecord()">保存</button></div>
+</div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+let domains=[],currentDomain="",syncDomain=localStorage.getItem("inkdns-sync-domain")||"",records=[],editing=null,hasKey=false;
+const titles={records:"解析记录",sync:"一键同步",changes:"变更记录",settings:"设置"};
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function msg(text,kind){$("msg").innerHTML=text?`<div class="banner ${kind||""}">${esc(text)}</div>`:""}
+async function api(path,opts){
+  const r=await fetch(path,opts);
+  const t=await r.text();
+  if(!r.ok)throw new Error(t.trim()||("HTTP "+r.status));
+  return t?JSON.parse(t):null;
+}
+function switchTab(tab){
+  for(const s of["records","sync","changes","settings"])
+    $("tab-"+s).classList.toggle("hidden",s!==tab);
+  document.querySelectorAll("[data-tab]").forEach(a=>a.classList.toggle("on",a.dataset.tab===tab));
+  $("title").textContent=titles[tab];
+  $("headbtns").style.visibility=tab==="records"?"visible":"hidden";
+  if(tab==="changes")loadChanges();
+}
+document.querySelectorAll("[data-tab]").forEach(a=>a.onclick=()=>switchTab(a.dataset.tab));
+
+async function refreshAll(){
+  msg("");
+  try{
+    const st=await api("api/status");
+    hasKey=st.hasKey;
+    $("key-state").textContent=hasKey?("已配置 "+st.maskedId+" · RAM 子用户 · 加密保存在 NAS 本地，只显示掩码"):"尚未配置。先按下面教程创建 RAM 子用户 AccessKey，再填到这里。";
+    if(!hasKey){
+      msg("还没配置 AccessKey。去「设置」按教程创建 RAM 子用户 Key，填好保存后就能管解析记录。");
+      $("domains").innerHTML='<span class="sub">配置 AccessKey 后显示域名</span>';
+      $("sync-domain").innerHTML='<option value="">配置 AccessKey 后选择域名</option>';
+      $("sync-domain-label").textContent=".域名";
+      $("records").innerHTML='<tr><td colspan="6" class="sub">暂无数据</td></tr>';
+      return;
+    }
+    domains=await api("api/domains");
+    if(!domains.find(d=>d.domainName===currentDomain))
+      currentDomain=domains.length?domains[0].domainName:"";
+    renderDomains();
+    await loadRecords();
+  }catch(e){msg(e.message,"err")}
+}
+function renderDomains(){
+  $("domains").innerHTML=domains.length?domains.map(d=>
+    `<button class="dom ${d.domainName===currentDomain?"on":""}" onclick="pickDomain('${esc(d.domainName)}')">${esc(d.domainName)}<small>${d.recordCount} 条记录</small></button>`).join("")
+    :'<span class="sub">这个账号下没有域名</span>';
+  if(!domains.find(d=>d.domainName===syncDomain))
+    syncDomain=currentDomain||(domains.length?domains[0].domainName:"");
+  $("sync-domain").innerHTML=domains.length?domains.map(d=>
+    `<option value="${esc(d.domainName)}" ${d.domainName===syncDomain?"selected":""}>${esc(d.domainName)}</option>`).join("")
+    :'<option value="">这个账号下没有域名</option>';
+  $("sync-domain-label").textContent="."+(syncDomain||"域名");
+}
+async function pickDomain(d){currentDomain=d;renderDomains();await loadRecords()}
+function pickSyncDomain(d){syncDomain=d;localStorage.setItem("inkdns-sync-domain",d);
+  $("sync-domain-label").textContent="."+(d||"域名");$("sync-preview").innerHTML=""}
+async function loadRecords(){
+  if(!currentDomain)return;
+  $("records").innerHTML='<tr><td colspan="6" class="sub">加载中…</td></tr>';
+  try{
+    records=await api("api/records?domain="+encodeURIComponent(currentDomain));
+    $("records").innerHTML=records.length?records.map((r,i)=>`<tr>
+      <td>${esc(r.rr)}</td><td><span class="tag">${esc(r.type)}</span></td>
+      <td class="mono">${esc(r.value)}</td><td>${r.ttl}</td>
+      <td><span class="tag ${r.status==="ENABLE"?"ok":"warn"}">${r.status==="ENABLE"?"启用":esc(r.status)}</span></td>
+      <td style="white-space:nowrap"><button class="btn ghost small" onclick="openRecord(${i})">修改</button>
+      <button class="btn ghost small" onclick="deleteRecord(${i})">删除</button></td></tr>`).join("")
+      :'<tr><td colspan="6" class="sub">这个域名下还没有记录</td></tr>';
+  }catch(e){msg(e.message,"err")}
+}
+function openRecord(i){
+  if(!hasKey){switchTab("settings");msg("先配置 AccessKey");return}
+  editing=(i===undefined?null:records[i]);
+  $("record-title").textContent=editing?"修改记录":"新增记录";
+  $("rec-rr").value=editing?editing.rr:"";
+  $("rec-type").value=editing?editing.type:"A";
+  $("rec-value").value=editing?editing.value:"";
+  $("rec-ttl").value=editing?editing.ttl:600;
+  $("rec-line").value=editing?(editing.line||"default"):"default";
+  $("record-modal").classList.add("open");
+}
+function closeRecord(){$("record-modal").classList.remove("open")}
+async function saveRecord(){
+  const body={domain:currentDomain,recordId:editing?editing.recordId:"",
+    rr:$("rec-rr").value.trim(),type:$("rec-type").value,value:$("rec-value").value.trim(),
+    ttl:parseInt($("rec-ttl").value)||600,line:$("rec-line").value.trim()||"default"};
+  try{
+    await api("api/records",{method:editing?"PUT":"POST",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    closeRecord();msg("已保存 "+body.rr+"."+body.domain+" "+body.type+" → "+body.value,"okbox");
+    await loadRecords();
+  }catch(e){msg(e.message,"err")}
+}
+async function deleteRecord(i){
+  const r=records[i];
+  if(!confirm(`删除 ${r.rr}.${currentDomain} ${r.type} → ${r.value}？`))return;
+  try{
+    const q=new URLSearchParams({recordId:r.recordId,domain:currentDomain,rr:r.rr,type:r.type,value:r.value});
+    await api("api/records?"+q,{method:"DELETE"});
+    msg("已删除 "+r.rr+"."+currentDomain,"okbox");await loadRecords();
+  }catch(e){msg(e.message,"err")}
+}
+function syncBody(){
+  return {domain:syncDomain||currentDomain,rr:$("sync-rr").value.trim(),
+    ip:$("sync-ip").value.trim(),ttl:parseInt($("sync-ttl").value)||600};
+}
+const kindMark={add:'<span class="add">＋ 新增</span>',update:'<span class="fix">✎ 修正</span>',
+  delete:'<span class="del">－ 删除冲突</span>',keep:'<span class="keep">✓ 已正确</span>',
+  warn:'<span class="keep">· 保留</span>'};
+async function previewSync(){
+  if(!hasKey){switchTab("settings");msg("先配置 AccessKey");return}
+  $("sync-preview").innerHTML='<div class="preview">预览中…</div>';
+  try{
+    const out=await api("api/passnat/preview",{method:"POST",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify(syncBody())});
+    const actionable=out.plan.filter(p=>["add","update","delete"].includes(p.kind)).length;
+    $("sync-preview").innerHTML=`<div class="preview">${
+      out.plan.map(p=>kindMark[p.kind]+" "+esc(p.text)).join("<br>")}
+      ${actionable?`<div class="row" style="margin-top:10px">
+        <button class="btn" onclick="executeSync()">确认执行 ${actionable} 项</button>
+        <button class="btn ghost" onclick="document.getElementById('sync-preview').innerHTML=''">取消</button></div>`
+        :'<div class="sub" style="margin-top:8px">没有需要执行的变更。</div>'}</div>`;
+  }catch(e){$("sync-preview").innerHTML="";msg(e.message,"err")}
+}
+async function executeSync(){
+  try{
+    const out=await api("api/passnat/execute",{method:"POST",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify(syncBody())});
+    const failed=out.results.find(r=>!r.ok);
+    $("sync-preview").innerHTML=`<div class="preview">${
+      out.results.map(r=>(r.ok?'<span class="add">✓</span> ':'<span class="del">✗</span> ')+esc(r.text)+(r.error?"（"+esc(r.error)+"）":"")).join("<br>")}</div>`;
+    msg(failed?"同步有一步失败，见下方结果":"一键同步完成",failed?"err":"okbox");
+    await loadRecords();
+  }catch(e){msg(e.message,"err")}
+}
+async function loadChanges(){
+  try{
+    const list=await api("api/changes");
+    $("changes").innerHTML=list.length?list.map(c=>`<tr><td style="white-space:nowrap">${esc(c.time)}</td>
+      <td>${esc(c.action)}</td><td>${esc(c.domain)}</td><td>${esc(c.detail)}${c.error?"（"+esc(c.error)+"）":""}</td>
+      <td><span class="tag ${c.ok?"ok":"warn"}">${c.ok?"成功":"失败"}</span></td></tr>`).join("")
+      :'<tr><td colspan="5" class="sub">还没有变更记录</td></tr>';
+  }catch(e){msg(e.message,"err")}
+}
+async function saveKey(){
+  try{
+    const out=await api("api/credentials",{method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({id:$("key-id").value.trim(),secret:$("key-secret").value.trim()})});
+    $("key-secret").value="";
+    msg("AccessKey 验证通过并已保存（"+out.maskedId+"），共 "+out.domains.length+" 个域名","okbox");
+    switchTab("records");await refreshAll();
+  }catch(e){msg(e.message,"err")}
+}
+async function clearKey(){
+  if(!confirm("清除已保存的 AccessKey？清除后墨析不能再管解析记录。"))return;
+  try{await api("api/credentials",{method:"DELETE"});msg("已清除 AccessKey","okbox");await refreshAll()}
+  catch(e){msg(e.message,"err")}
+}
+function copyPolicy(){
+  navigator.clipboard.writeText($("policy").textContent).then(
+    ()=>msg("策略 JSON 已复制","okbox"),()=>msg("复制失败，请手动选中复制","err"));
+}
+const initTab=new URLSearchParams(location.search).get("tab");
+if(initTab&&titles[initTab])switchTab(initTab);
+refreshAll();
+</script></body></html>

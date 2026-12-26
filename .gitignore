@@ -1,0 +1,6 @@
+dist/
+data/
+packaging/fnos/ICON.PNG
+packaging/fnos/ICON_256.PNG
+packaging/fnos/app/ui/images/
+internal/web/icon.png

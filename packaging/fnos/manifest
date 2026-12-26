@@ -1,0 +1,13 @@
+appname               = inkdns
+version               = 0.1.1
+display_name          = 墨析
+desc                  = 阿里云云解析管理：域名与解析记录增删改查，一键同步（选域名、填子域名和目标 IP，如 PassNAT 穿透节点，自动新增 A 记录、修正不一致的值、删除冲突的旧 CNAME/AAAA，先预览确认再执行）。<br><br><b>功能</b>：域名列表、解析记录增删改查、一键同步（可选账号下任意域名并记住上次选择，预览新增/修正/删冲突，执行时重新核对）、变更记录、手机与电脑同一完整界面。设置页内置 RAM 子用户 AccessKey 创建教程（只给云解析 5 个权限）。<br><b>安全设计</b>：仅飞牛管理员可进入；AccessKey 用 AES-GCM 加密保存在 NAS 本地，界面只显示掩码，日志不记录 Secret；保存前先验证 Key 能调通云解析；同步只动指定子域名下的 A/CNAME/AAAA 记录，TXT/MX 等不碰；所有变更写入变更记录。请使用 RAM 子用户 AccessKey，不要使用主账号 AccessKey。<br><b>打开方式</b>：点桌面「墨析」图标在飞牛窗口内打开，经飞牛统一网关同源访问；手机端打开同样完整。<br><b>登录说明</b>：无需设置或输入应用密码，<b>仅飞牛管理员</b>可经统一网关进入；普通用户看不到桌面入口，直接访问也会被拒绝（403）。<br><b>网络</b>：原生应用经飞牛统一网关访问，不监听任何 TCP 端口；出站仅访问阿里云云解析 API（alidns.aliyuncs.com）。<br><b>系统要求</b>：飞牛 fnOS 1.1.3100 及以上（统一网关要求）。<br><b>卸载</b>：卸载向导可选择保留数据（默认，含加密保存的 AccessKey 与变更记录）或删除全部数据。
+platform              = x86
+os_min_version        = 1.1.3100
+source                = thirdparty
+maintainer            = steven
+maintainer_url        = https://github.com/steven754/InkDNS
+distributor           = steven
+desktop_uidir         = ui
+desktop_applaunchname = inkdns.Application
+disable_authorization_path = true

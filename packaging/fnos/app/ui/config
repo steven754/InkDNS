@@ -1,0 +1,1 @@
+{".url": {"inkdns.Application": {"title": "墨析", "icon": "images/icon_{0}.png", "type": "iframe", "protocol": "", "gatewayPrefix": "/app/inkdns", "gatewaySocket": "app.sock", "url": "/app/inkdns", "allUsers": false, "control": {"accessPerm": "readonly"}}}}

@@ -1,0 +1,94 @@
+#!/bin/bash
+# 墨析 InkDNS：非 root 包用户运行，只走统一网关 Unix socket，
+# 不监听任何 TCP 端口。出站仅访问阿里云云解析 API。
+
+LOG_FILE="${TRIM_PKGVAR}/info.log"
+PID_FILE="${TRIM_PKGVAR}/app.pid"
+DATA_DIR="${TRIM_PKGVAR}/data"
+BIN="${TRIM_APPDEST}/inkdns"
+
+mkdir -p "${TRIM_PKGVAR}" "${DATA_DIR}" 2>/dev/null
+if ! ( >>"${LOG_FILE}" ) 2>/dev/null; then
+    LOG_FILE="/tmp/inkdns-info.log"
+fi
+
+log_msg() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "${LOG_FILE}" 2>/dev/null
+}
+
+check_process() {
+    [ -n "$1" ] && kill -0 "$1" 2>/dev/null
+}
+
+pid_of() {
+    [ -r "$1" ] && head -n 1 "$1" | tr -d '[:space:]'
+}
+
+status() {
+    local pid
+    pid=$(pid_of "${PID_FILE}")
+    check_process "${pid}"
+}
+
+start_process() {
+    if status; then
+        return 0
+    fi
+    log_msg "Starting InkDNS (package user, gateway unix socket only) ..."
+    if [ ! -f "${BIN}" ]; then
+        log_msg "ERROR: binary not found: ${BIN}"
+        [ -n "${TRIM_TEMP_LOGFILE:-}" ] && echo "墨析启动失败：程序文件缺失（${BIN}），请重新安装。" >> "${TRIM_TEMP_LOGFILE}"
+        return 1
+    fi
+    chmod +x "${BIN}" 2>/dev/null
+    rm -f "${TRIM_APPDEST}/app.sock"
+    INK_DATA="${DATA_DIR}" \
+    INK_SOCKET="${TRIM_APPDEST}/app.sock" \
+        "${BIN}" >> "${LOG_FILE}" 2>&1 &
+    pid=$!
+    printf "%s" "${pid}" > "${PID_FILE}"
+    sleep 2
+    if ! check_process "${pid}"; then
+        log_msg "ERROR: InkDNS exited within 2s, see log above"
+        [ -n "${TRIM_TEMP_LOGFILE:-}" ] && echo "墨析启动后异常退出，详细诊断在应用日志 info.log（数据目录 ${TRIM_PKGVAR}）。" >> "${TRIM_TEMP_LOGFILE}"
+        return 1
+    fi
+    log_msg "InkDNS started, pid=${pid}"
+    return 0
+}
+
+stop_process() {
+    log_msg "Stopping InkDNS ..."
+    local pid
+    pid=$(pid_of "${PID_FILE}")
+    if check_process "${pid}"; then
+        kill -TERM "${pid}" >> "${LOG_FILE}" 2>&1
+        count=0
+        while check_process "${pid}" && [ $count -lt 10 ]; do
+            sleep 1
+            count=$((count + 1))
+        done
+        check_process "${pid}" && kill -KILL "${pid}" 2>/dev/null
+    fi
+    rm -f "${PID_FILE}" "${TRIM_APPDEST}/app.sock"
+    return 0
+}
+
+case $1 in
+start)
+    start_process
+    ;;
+stop)
+    stop_process
+    ;;
+status)
+    if status; then
+        exit 0
+    else
+        exit 3
+    fi
+    ;;
+*)
+    exit 1
+    ;;
+esac
