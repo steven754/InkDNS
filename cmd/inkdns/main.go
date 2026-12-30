@@ -14,7 +14,7 @@ import (
 	"github.com/steven754/InkDNS/internal/web"
 )
 
-const version = "0.1.0"
+const version = "0.1.2"
 
 func main() {
 	log.SetFlags(log.LstdFlags)

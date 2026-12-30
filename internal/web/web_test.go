@@ -203,3 +203,33 @@ func TestStoreEncryptionRoundTrip(t *testing.T) {
 		t.Fatalf("mask=%s", store.MaskID(cred.ID))
 	}
 }
+
+func TestBatchDelete(t *testing.T) {
+	fake := &fakeAPI{records: []alidns.Record{
+		{RecordID: "r1", RR: "a", Type: "A", Value: "103.40.14.23", TTL: 600, Status: "ENABLE"},
+		{RecordID: "r2", RR: "b", Type: "A", Value: "103.40.14.23", TTL: 600, Status: "ENABLE"},
+		{RecordID: "r3", RR: "c", Type: "A", Value: "110.42.14.162", TTL: 600, Status: "ENABLE"},
+	}}
+	h := setup(t, fake)
+	// r1/r2 正常删，ghost 不存在跳过，r1 重复只删一次
+	rec := req(h, "POST", "/app/inkdns/api/records/batch-delete",
+		map[string]interface{}{"domain": "example.cn", "recordIds": []string{"r1", "r2", "ghost", "r1"}}, admin)
+	if rec.Code != 200 {
+		t.Fatalf("批量删除应 200，得 %d %s", rec.Code, rec.Body.String())
+	}
+	if len(fake.records) != 1 || fake.records[0].RecordID != "r3" {
+		t.Fatalf("应只剩 r3，得 %+v", fake.records)
+	}
+	var out struct {
+		Results []struct {
+			OK bool `json:"ok"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out.Results) != 3 {
+		t.Fatalf("结果应 3 条（去重）：%v %s", err, rec.Body.String())
+	}
+	if rec := req(h, "POST", "/app/inkdns/api/records/batch-delete",
+		map[string]interface{}{"domain": "example.cn", "recordIds": []string{}}, admin); rec.Code != 400 {
+		t.Fatalf("空清单应 400，得 %d", rec.Code)
+	}
+}

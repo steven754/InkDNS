@@ -1,0 +1,70 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>墨析 InkDNS 设计稿</title><style>
+*{box-sizing:border-box;margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+body{background:#eef1f6;color:#1f2733}
+.app{display:flex;min-height:100vh}
+.side{width:210px;background:#fff;border-right:1px solid #e3e8f0;padding:20px 14px}
+.logo{display:flex;gap:10px;align-items:center;padding:4px 8px 18px}
+.seal{width:38px;height:38px;border-radius:10px;background:#22262e;color:#f5eedd;display:grid;place-items:center;font-size:19px;position:relative}
+.seal:after{content:"析";position:absolute;right:-5px;bottom:-5px;background:#c8402a;color:#fff;font-size:11px;width:17px;height:17px;border-radius:4px;display:grid;place-items:center}
+.logo b{font-size:17px}.logo small{display:block;color:#8a94a6;font-size:11px}
+.nav a{display:flex;gap:9px;padding:10px 12px;border-radius:9px;color:#3c4657;text-decoration:none;font-size:14px;margin:2px 0}
+.nav a.on{background:#e8f0fe;color:#1a66d2;font-weight:600}
+.main{flex:1;padding:22px 26px 90px;min-width:0}
+.head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+h1{font-size:21px}.sub{color:#8a94a6;font-size:13px;margin-top:3px}
+.btn{background:#1a66d2;color:#fff;border:0;padding:9px 16px;border-radius:9px;font-size:14px}
+.btn.ghost{background:#fff;color:#3c4657;border:1px solid #d7dee9}
+.card{background:#fff;border:1px solid #e3e8f0;border-radius:14px;padding:18px;margin-top:16px}
+.domains{display:flex;gap:10px;flex-wrap:wrap}
+.dom{border:1.5px solid #d7dee9;border-radius:11px;padding:10px 16px;font-size:14px}
+.dom.on{border-color:#1a66d2;background:#e8f0fe;color:#1a66d2;font-weight:600}
+.dom small{display:block;color:#8a94a6;font-weight:400}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}
+th{color:#8a94a6;text-align:left;font-weight:500;padding:9px 8px;border-bottom:1px solid #edf0f5}
+td{padding:11px 8px;border-bottom:1px solid #f2f4f8;word-break:break-all}
+.tag{white-space:nowrap;font-size:12px;padding:2px 8px;border-radius:20px;background:#eef3fb;color:#1a66d2}
+.tag.ok{background:#e6f5ec;color:#178a4c}.tag.warn{background:#fdf0e3;color:#c26a00}
+.sync{border:1.5px dashed #b9cdf0;background:#f6f9ff}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.inp{border:1px solid #d7dee9;border-radius:9px;padding:9px 12px;font-size:14px;background:#fff}
+.preview{margin-top:14px;background:#fff;border:1px solid #e3e8f0;border-radius:11px;padding:13px 15px;font-size:14px;line-height:1.9}
+.add{color:#178a4c}.fix{color:#c26a00}.del{color:#c8402a}
+.key{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:14px}
+.mono{font-family:ui-monospace,monospace}
+.bottom{display:none}
+@media(max-width:640px){.side{display:none}.main{padding:16px 14px 86px}th:nth-child(4),td:nth-child(4),th:nth-child(6),td:nth-child(6){display:none}
+.bottom{display:flex;position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #e3e8f0;padding:9px 0 calc(9px + env(safe-area-inset-bottom))}
+.bottom a{flex:1;text-align:center;color:#8a94a6;text-decoration:none;font-size:12px}.bottom a.on{color:#1a66d2;font-weight:600}}
+</style></head><body><div class="app">
+<aside class="side"><div class="logo"><div class="seal">墨</div><div><b>墨析</b><small>InkDNS · 阿里云解析</small></div></div>
+<nav class="nav"><a class="on">解析记录</a><a>PassNAT 同步</a><a>变更记录</a><a>设置</a></nav></aside>
+<main class="main">
+<div class="head"><div><h1>解析记录</h1><div class="sub">阿里云云解析 · 增删改查，改动先预览再执行</div></div>
+<div class="row"><button class="btn ghost">刷新</button><button class="btn">＋ 新增记录</button></div></div>
+
+<div class="card"><div class="domains">
+<div class="dom on">tans.xin<small>12 条记录 · 正常</small></div>
+<div class="dom">odn.cc<small>28 条记录 · 正常</small></div>
+</div>
+<table><tr><th>主机记录</th><th>类型</th><th>记录值</th><th>TTL</th><th>状态</th><th>操作</th></tr>
+<tr><td>fn</td><td><span class="tag">CNAME</span></td><td class="mono">n46.ae86.me</td><td>600</td><td><span class="tag ok">启用</span></td><td>修改 · 删除</td></tr>
+<tr><td>fn-nas</td><td><span class="tag">CNAME</span></td><td class="mono">n46.ae86.me</td><td>600</td><td><span class="tag ok">启用</span></td><td>修改 · 删除</td></tr>
+<tr><td>www</td><td><span class="tag">A</span></td><td class="mono">103.40.14.23</td><td>600</td><td><span class="tag warn">与节点不一致</span></td><td>修改 · 删除</td></tr>
+<tr><td>@</td><td><span class="tag">MX</span></td><td class="mono">mx1.qiye.aliyun.com</td><td>600</td><td><span class="tag ok">启用</span></td><td>修改 · 删除</td></tr>
+</table></div>
+
+<div class="card sync"><b>PassNAT 一键同步</b><div class="sub">填子域名和 PassNAT 隧道详情里的节点地址，自动新增或修正冲突记录</div>
+<div class="row" style="margin-top:13px"><input class="inp" value="nas" size="10"><span>.tans.xin</span>
+<select class="inp"><option>CNAME（节点是域名）</option><option>A（节点是 IP）</option></select>
+<input class="inp mono" value="n46.ae86.me" size="18"><button class="btn">预览变更</button></div>
+<div class="preview"><span class="add">＋ 新增</span> nas.tans.xin CNAME → n46.ae86.me（TTL 600）<br>
+<span class="fix">✎ 修正</span> www.tans.xin A 记录值与节点不一致，将改为 CNAME → n46.ae86.me<br>
+<span class="del">－ 删除冲突</span> nas.tans.xin 已有旧 A 记录，与 CNAME 冲突，将删除
+<div class="row" style="margin-top:10px"><button class="btn">确认执行 3 项</button><button class="btn ghost">取消</button></div></div></div>
+
+<div class="card"><div class="key"><div><b>AccessKey</b> <span class="mono">LTAI••••••••••••3f8a</span><div class="sub">RAM 子用户 · 仅云解析权限 · 加密保存在 NAS 本地，只显示掩码</div></div>
+<button class="btn ghost">更换</button></div></div>
+</main></div>
+<nav class="bottom"><a class="on">记录</a><a>同步</a><a>变更</a><a>设置</a></nav>
+</body></html>

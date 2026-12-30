@@ -128,6 +128,7 @@ func (h *Handler) Register(mux *http.ServeMux, prefix string) {
 	reg("/api/credentials", h.apiCredentials)
 	reg("/api/domains", h.apiDomains)
 	reg("/api/records", h.apiRecords)
+	reg("/api/records/batch-delete", h.apiBatchDelete)
 	reg("/api/passnat/preview", h.apiPassnatPreview)
 	reg("/api/passnat/execute", h.apiPassnatExecute)
 	reg("/api/changes", h.apiChanges)
@@ -344,6 +345,66 @@ func (h *Handler) apiRecords(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// apiBatchDelete 批量删除：执行前重新拉取该域名记录，只删仍存在且属于该域名的
+// recordId，逐条删除并写变更记录，部分失败不中断其余，返回逐条结果。
+func (h *Handler) apiBatchDelete(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Domain    string   `json:"domain"`
+		RecordIDs []string `json:"recordIds"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Domain == "" || len(req.RecordIDs) == 0 {
+		http.Error(w, "缺少 domain 或 recordIds", http.StatusBadRequest)
+		return
+	}
+	if len(req.RecordIDs) > 500 {
+		http.Error(w, "单次批量删除最多 500 条", http.StatusBadRequest)
+		return
+	}
+	api, _, err := h.client()
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	current, err := api.DescribeDomainRecords(req.Domain)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	byID := map[string]alidns.Record{}
+	for _, rec := range current {
+		byID[rec.RecordID] = rec
+	}
+	type result struct {
+		RecordID string `json:"recordId"`
+		Text     string `json:"text"`
+		OK       bool   `json:"ok"`
+		Error    string `json:"error,omitempty"`
+	}
+	results := []result{}
+	seen := map[string]bool{}
+	for _, id := range req.RecordIDs {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		rec, ok := byID[id]
+		if !ok {
+			results = append(results, result{RecordID: id, Text: id, OK: false, Error: "记录已不存在或不属于该域名，跳过"})
+			continue
+		}
+		detail := fmt.Sprintf("%s.%s %s → %s", rec.RR, req.Domain, rec.Type, rec.Value)
+		opErr := api.DeleteDomainRecord(id)
+		h.Store.AppendChange(store.Change{Actor: actorOf(r), Action: "batch-delete", Domain: req.Domain,
+			Detail: detail, OK: opErr == nil, Error: errText(opErr)})
+		results = append(results, result{RecordID: id, Text: detail, OK: opErr == nil, Error: errText(opErr)})
+	}
+	writeJSON(w, map[string]interface{}{"results": results})
 }
 
 func errText(err error) string {

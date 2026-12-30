@@ -48,9 +48,11 @@ label.f .inp{width:100%;margin-top:5px}
 .sheet{background:#fff;border-radius:16px;padding:22px;width:100%;max-width:480px;max-height:92vh;overflow:auto}
 .bottom{display:none}
 .hidden{display:none!important}
+.confirm-list{max-height:300px;overflow:auto;background:#f7f9fc;border:1px solid #e3e8f0;border-radius:11px;padding:11px 14px;font-size:13px;line-height:1.9;margin-top:12px;word-break:break-all}
+input[type=checkbox]{width:16px;height:16px;accent-color:#1a66d2;cursor:pointer;vertical-align:middle}
 a{color:#1a66d2}
 @media(max-width:640px){.side{display:none}.main{padding:16px 14px 86px}table{font-size:13px}td,th{padding:10px 5px}td.mono{word-break:normal;overflow-wrap:anywhere}
-th:nth-child(4),td:nth-child(4),th:nth-child(5),td:nth-child(5){display:none}
+th:nth-child(5),td:nth-child(5),th:nth-child(6),td:nth-child(6){display:none}
 .grid{grid-template-columns:1fr}
 .bottom{display:flex;position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #e3e8f0;padding:9px 0 calc(9px + env(safe-area-inset-bottom));z-index:10}
 .bottom a{flex:1;text-align:center;color:#8a94a6;text-decoration:none;font-size:12px;cursor:pointer}
@@ -69,8 +71,15 @@ th:nth-child(4),td:nth-child(4),th:nth-child(5),td:nth-child(5){display:none}
 
 <section id="tab-records">
 <div class="card"><div class="domains" id="domains"><span class="sub">加载中…</span></div>
-<div style="overflow:auto"><table><thead><tr><th>主机记录</th><th>类型</th><th>记录值</th><th>TTL</th><th>状态</th><th>操作</th></tr></thead>
-<tbody id="records"><tr><td colspan="6" class="sub">加载中…</td></tr></tbody></table></div></div>
+<div class="row" style="margin-top:14px">
+<input class="inp mono" id="filter-value" placeholder="按记录值筛选，如旧 IP" size="24" oninput="renderRecords()">
+<button class="btn ghost small" onclick="selectFiltered()">全选筛选结果</button>
+<button class="btn ghost small" onclick="clearSelection()">清空选择</button>
+<span class="sub" id="sel-count">已选 0 条</span>
+<button class="btn danger small" id="batch-del" onclick="batchDelete()" disabled>批量删除</button>
+</div>
+<div style="overflow:auto"><table><thead><tr><th><input type="checkbox" id="check-all" onchange="toggleAll(this.checked)" title="全选筛选结果"></th><th>主机记录</th><th>类型</th><th>记录值</th><th>TTL</th><th>状态</th><th>操作</th></tr></thead>
+<tbody id="records"><tr><td colspan="7" class="sub">加载中…</td></tr></tbody></table></div></div>
 </section>
 
 <section id="tab-sync" class="hidden">
@@ -154,9 +163,18 @@ TXT、MX 等其他记录不碰。执行时会重新拉取最新记录再算一�
 <button class="btn" onclick="saveRecord()">保存</button></div>
 </div></div>
 
+<div class="modal" id="confirm-modal"><div class="sheet">
+<b id="confirm-title">确认</b>
+<div class="sub" id="confirm-text" style="margin-top:8px"></div>
+<div class="confirm-list hidden" id="confirm-list"></div>
+<div class="row" style="margin-top:16px;justify-content:flex-end">
+<button class="btn ghost" onclick="closeConfirm()">取消</button>
+<button class="btn danger" id="confirm-ok">确认删除</button></div>
+</div></div>
+
 <script>
 const $=id=>document.getElementById(id);
-let domains=[],currentDomain="",syncDomain=localStorage.getItem("inkdns-sync-domain")||"",records=[],editing=null,hasKey=false;
+let domains=[],currentDomain="",syncDomain=localStorage.getItem("inkdns-sync-domain")||"",records=[],editing=null,hasKey=false,selected=new Set(),confirmAction=null;
 const titles={records:"解析记录",sync:"一键同步",changes:"变更记录",settings:"设置"};
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function msg(text,kind){$("msg").innerHTML=text?`<div class="banner ${kind||""}">${esc(text)}</div>`:""}
@@ -187,7 +205,7 @@ async function refreshAll(){
       $("domains").innerHTML='<span class="sub">配置 AccessKey 后显示域名</span>';
       $("sync-domain").innerHTML='<option value="">配置 AccessKey 后选择域名</option>';
       $("sync-domain-label").textContent=".域名";
-      $("records").innerHTML='<tr><td colspan="6" class="sub">暂无数据</td></tr>';
+      $("records").innerHTML='<tr><td colspan="7" class="sub">暂无数据</td></tr>';
       return;
     }
     domains=await api("api/domains");
@@ -213,17 +231,66 @@ function pickSyncDomain(d){syncDomain=d;localStorage.setItem("inkdns-sync-domain
   $("sync-domain-label").textContent="."+(d||"域名");$("sync-preview").innerHTML=""}
 async function loadRecords(){
   if(!currentDomain)return;
-  $("records").innerHTML='<tr><td colspan="6" class="sub">加载中…</td></tr>';
+  $("records").innerHTML='<tr><td colspan="7" class="sub">加载中…</td></tr>';
   try{
     records=await api("api/records?domain="+encodeURIComponent(currentDomain));
-    $("records").innerHTML=records.length?records.map((r,i)=>`<tr>
+    selected.clear();
+    renderRecords();
+  }catch(e){msg(e.message,"err")}
+}
+function filteredIdx(){
+  const q=$("filter-value").value.trim().toLowerCase();
+  return records.map((r,i)=>i).filter(i=>!q||records[i].value.toLowerCase().includes(q));
+}
+function renderRecords(){
+  const idx=filteredIdx();
+  $("records").innerHTML=idx.length?idx.map(i=>{const r=records[i];return `<tr>
+      <td><input type="checkbox" ${selected.has(r.recordId)?"checked":""} onchange="toggleOne('${esc(r.recordId)}',this.checked)"></td>
       <td>${esc(r.rr)}</td><td><span class="tag">${esc(r.type)}</span></td>
       <td class="mono">${esc(r.value)}</td><td>${r.ttl}</td>
       <td><span class="tag ${r.status==="ENABLE"?"ok":"warn"}">${r.status==="ENABLE"?"启用":esc(r.status)}</span></td>
       <td style="white-space:nowrap"><button class="btn ghost small" onclick="openRecord(${i})">修改</button>
-      <button class="btn ghost small" onclick="deleteRecord(${i})">删除</button></td></tr>`).join("")
-      :'<tr><td colspan="6" class="sub">这个域名下还没有记录</td></tr>';
-  }catch(e){msg(e.message,"err")}
+      <button class="btn ghost small" onclick="deleteRecord(${i})">删除</button></td></tr>`}).join("")
+      :'<tr><td colspan="7" class="sub">没有符合筛选的记录</td></tr>';
+  const allSel=idx.length&&idx.every(i=>selected.has(records[i].recordId));
+  $("check-all").checked=!!allSel;
+  $("sel-count").textContent="已选 "+selected.size+" 条"+($("filter-value").value.trim()?"（筛选出 "+idx.length+" 条）":"");
+  $("batch-del").disabled=!selected.size;
+  $("batch-del").textContent=selected.size?("批量删除 "+selected.size+" 条"):"批量删除";
+}
+function toggleOne(id,on){on?selected.add(id):selected.delete(id);renderRecords()}
+function toggleAll(on){filteredIdx().forEach(i=>on?selected.add(records[i].recordId):selected.delete(records[i].recordId));renderRecords()}
+function selectFiltered(){toggleAll(true)}
+function clearSelection(){selected.clear();renderRecords()}
+function openConfirm(title,text,list,okText,action){
+  $("confirm-title").textContent=title;
+  $("confirm-text").textContent=text;
+  const box=$("confirm-list");
+  if(list&&list.length){box.innerHTML=list.map(esc).join("<br>");box.classList.remove("hidden")}
+  else box.classList.add("hidden");
+  $("confirm-ok").textContent=okText;
+  confirmAction=action;
+  $("confirm-modal").classList.add("open");
+}
+function closeConfirm(){$("confirm-modal").classList.remove("open");confirmAction=null}
+$("confirm-ok").onclick=async()=>{const a=confirmAction;closeConfirm();if(a)await a()};
+async function batchDelete(){
+  const chosen=records.filter(r=>selected.has(r.recordId));
+  if(!chosen.length)return;
+  openConfirm("批量删除 "+chosen.length+" 条记录",
+    "将从 "+currentDomain+" 删除下面 "+chosen.length+" 条记录，删后不可恢复。确认清单无误再点确认删除。",
+    chosen.map(r=>r.rr+"."+currentDomain+" "+r.type+" → "+r.value),
+    "确认删除 "+chosen.length+" 条",
+    async()=>{
+      try{
+        const out=await api("api/records/batch-delete",{method:"POST",
+          headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({domain:currentDomain,recordIds:chosen.map(r=>r.recordId)})});
+        const ok=out.results.filter(r=>r.ok).length, bad=out.results.length-ok;
+        msg("批量删除完成：成功 "+ok+" 条"+(bad?"，失败 "+bad+" 条（"+out.results.filter(r=>!r.ok).map(r=>r.text+"："+r.error).join("；")+"）":""),bad?"err":"okbox");
+        await loadRecords();
+      }catch(e){msg(e.message,"err")}
+    });
 }
 function openRecord(i){
   if(!hasKey){switchTab("settings");msg("先配置 AccessKey");return}
@@ -248,14 +315,17 @@ async function saveRecord(){
     await loadRecords();
   }catch(e){msg(e.message,"err")}
 }
-async function deleteRecord(i){
+function deleteRecord(i){
   const r=records[i];
-  if(!confirm(`删除 ${r.rr}.${currentDomain} ${r.type} → ${r.value}？`))return;
-  try{
-    const q=new URLSearchParams({recordId:r.recordId,domain:currentDomain,rr:r.rr,type:r.type,value:r.value});
-    await api("api/records?"+q,{method:"DELETE"});
-    msg("已删除 "+r.rr+"."+currentDomain,"okbox");await loadRecords();
-  }catch(e){msg(e.message,"err")}
+  openConfirm("删除这条记录？",
+    r.rr+"."+currentDomain+" "+r.type+" → "+r.value+"，删后不可恢复。",
+    null,"确认删除",async()=>{
+      try{
+        const q=new URLSearchParams({recordId:r.recordId,domain:currentDomain,rr:r.rr,type:r.type,value:r.value});
+        await api("api/records?"+q,{method:"DELETE"});
+        msg("已删除 "+r.rr+"."+currentDomain,"okbox");await loadRecords();
+      }catch(e){msg(e.message,"err")}
+    });
 }
 function syncBody(){
   return {domain:syncDomain||currentDomain,rr:$("sync-rr").value.trim(),
@@ -309,10 +379,12 @@ async function saveKey(){
     switchTab("records");await refreshAll();
   }catch(e){msg(e.message,"err")}
 }
-async function clearKey(){
-  if(!confirm("清除已保存的 AccessKey？清除后墨析不能再管解析记录。"))return;
-  try{await api("api/credentials",{method:"DELETE"});msg("已清除 AccessKey","okbox");await refreshAll()}
-  catch(e){msg(e.message,"err")}
+function clearKey(){
+  openConfirm("清除已保存的 AccessKey？","清除后墨析不能再管解析记录，需要重新填入。",
+    null,"确认清除",async()=>{
+      try{await api("api/credentials",{method:"DELETE"});msg("已清除 AccessKey","okbox");await refreshAll()}
+      catch(e){msg(e.message,"err")}
+    });
 }
 function copyPolicy(){
   navigator.clipboard.writeText($("policy").textContent).then(
