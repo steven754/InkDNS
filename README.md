@@ -4,7 +4,8 @@
 
 - 域名列表、解析记录增删改查
 - 一键同步：选域名、填子域名和目标 IP（如 PassNAT 穿透节点 IP），自动新增 A 记录、修正不一致的值、
-  删除冲突的旧 CNAME/AAAA，先预览确认再执行
+  只处理默认线路的启用记录。没有可用 A 时优先原地更新 CNAME，确认目标 A 生效后才按预览清理多余的 A、CNAME 和 AAAA（会影响 IPv6）。停用记录和其他线路保留。
+- 同步接口先调用 preview，确认后将返回的 request 字段和 planId 一同提交给 execute。内容变化或缺少 planId 时返回 409，须重新预览。
 - 变更记录
 - 设置页内置 RAM 子用户 AccessKey 创建教程（只给云解析 5 个权限）
 - AccessKey AES-GCM 加密保存在 NAS 本地，界面只显示掩码

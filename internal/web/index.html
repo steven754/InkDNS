@@ -84,18 +84,19 @@ th:nth-child(5),td:nth-child(5),th:nth-child(6),td:nth-child(6){display:none}
 
 <section id="tab-sync" class="hidden">
 <div class="card sync"><b>一键同步</b>
-<div class="sub">选域名、填子域名和目标 IP，自动新增 A 记录、修正不一致的值、删除冲突的旧 CNAME/AAAA。先预览，确认后才执行。</div>
+<div class="sub">选域名、填子域名和目标 IP，自动新增 A 记录、修正不一致的值、仅调整默认线路的启用记录。先预览，确认后才执行。</div>
 <div class="row" style="margin-top:13px">
 <select class="inp" id="sync-domain" onchange="pickSyncDomain(this.value)" title="选择域名"><option value="">配置 AccessKey 后选择域名</option></select>
 <input class="inp" id="sync-rr" placeholder="子域名，如 nas" size="12"><span id="sync-domain-label">.域名</span>
 <span class="tag">A 记录</span>
 <input class="inp mono" id="sync-ip" placeholder="目标 IP，如 203.0.113.23" size="18">
 <input class="inp" id="sync-ttl" type="number" value="600" min="60" max="86400" size="6" title="TTL 秒">
-<button class="btn" onclick="previewSync()">预览变更</button></div>
+<button id="sync-button" class="btn" onclick="previewSync()">预览变更</button></div>
 <div id="sync-preview"></div></div>
 <div class="card"><b>说明</b><div class="sub">
-适用于把子域名指向某个公网 IP 的场景，例如 PassNAT 穿透时填隧道详情里的节点 IP。同步只动所选域名下这个子域名的 A/CNAME/AAAA 记录，
-TXT、MX 等其他记录不碰。执行时会重新拉取最新记录再算一遍，避免预览后被别人改过。</div></div>
+同步优先更新已启用的默认线路 A 记录；没有这类 A 记录时优先将默认线路 CNAME 原地改为 A，否则新增。
+确认目标 A 记录已启用后才按预览删除多余的默认线路 A、CNAME 和 AAAA。删除 AAAA 会影响 IPv6 访问。
+其他线路、停用的记录和 TXT、MX 等均保留。执行前会复查，内容变化须重新预览。</div></div>
 </section>
 
 <section id="tab-changes" class="hidden">
@@ -228,7 +229,7 @@ function renderDomains(){
 }
 async function pickDomain(d){currentDomain=d;renderDomains();await loadRecords()}
 function pickSyncDomain(d){syncDomain=d;localStorage.setItem("inkdns-sync-domain",d);
-  $("sync-domain-label").textContent="."+(d||"域名");$("sync-preview").innerHTML=""}
+  $("sync-domain-label").textContent="."+(d||"域名");invalidateSync()}
 async function loadRecords(){
   if(!currentDomain)return;
   $("records").innerHTML='<tr><td colspan="7" class="sub">加载中…</td></tr>';
@@ -332,33 +333,59 @@ function syncBody(){
     ip:$("sync-ip").value.trim(),ttl:parseInt($("sync-ttl").value)||600};
 }
 const kindMark={add:'<span class="add">＋ 新增</span>',update:'<span class="fix">✎ 修正</span>',
-  delete:'<span class="del">－ 删除冲突</span>',keep:'<span class="keep">✓ 已正确</span>',
+  delete:'<span class="del">－ 删除</span>',keep:'<span class="keep">✓ 已正确</span>',
   warn:'<span class="keep">· 保留</span>'};
+let syncPreview=null,syncGeneration=0,syncBusy=false;
+const syncInputs=["sync-domain","sync-rr","sync-ip","sync-ttl"];
+function invalidateSync(){
+  syncPreview=null;
+  syncGeneration++;
+  $("sync-preview").innerHTML="";
+}
+for(const id of syncInputs)$(id).addEventListener("input",invalidateSync);
 async function previewSync(){
+  if(syncBusy)return;
   if(!hasKey){switchTab("settings");msg("先配置 AccessKey");return}
+  invalidateSync();
+  const generation=syncGeneration,body=JSON.stringify(syncBody());
   $("sync-preview").innerHTML='<div class="preview">预览中…</div>';
   try{
     const out=await api("api/passnat/preview",{method:"POST",
-      headers:{"Content-Type":"application/json"},body:JSON.stringify(syncBody())});
+      headers:{"Content-Type":"application/json"},body});
+    if(generation!==syncGeneration||body!==JSON.stringify(syncBody()))return;
     const actionable=out.plan.filter(p=>["add","update","delete"].includes(p.kind)).length;
+    syncPreview={body,request:out.request,planId:out.planId};
     $("sync-preview").innerHTML=`<div class="preview">${
       out.plan.map(p=>kindMark[p.kind]+" "+esc(p.text)).join("<br>")}
       ${actionable?`<div class="row" style="margin-top:10px">
         <button class="btn" onclick="executeSync()">确认执行 ${actionable} 项</button>
-        <button class="btn ghost" onclick="document.getElementById('sync-preview').innerHTML=''">取消</button></div>`
+        <button class="btn ghost" onclick="invalidateSync()">取消</button></div>`
         :'<div class="sub" style="margin-top:8px">没有需要执行的变更。</div>'}</div>`;
-  }catch(e){$("sync-preview").innerHTML="";msg(e.message,"err")}
+  }catch(e){if(generation===syncGeneration){invalidateSync();msg(e.message,"err")}}
 }
 async function executeSync(){
+  if(syncBusy)return;
+  const saved=syncPreview;
+  if(!saved||saved.body!==JSON.stringify(syncBody())){
+    invalidateSync();msg("输入已变化，请重新预览","err");return;
+  }
+  syncBusy=true;
+  invalidateSync();
+  for(const id of [...syncInputs,"sync-button"])$(id).disabled=true;
+  $("sync-preview").innerHTML='<div class="preview">正在复查并执行已确认的变更…</div>';
   try{
     const out=await api("api/passnat/execute",{method:"POST",
-      headers:{"Content-Type":"application/json"},body:JSON.stringify(syncBody())});
+      headers:{"Content-Type":"application/json"},body:JSON.stringify({...saved.request,planId:saved.planId})});
     const failed=out.results.find(r=>!r.ok);
     $("sync-preview").innerHTML=`<div class="preview">${
       out.results.map(r=>(r.ok?'<span class="add">✓</span> ':'<span class="del">✗</span> ')+esc(r.text)+(r.error?"（"+esc(r.error)+"）":"")).join("<br>")}</div>`;
-    msg(failed?"同步有一步失败，见下方结果":"一键同步完成",failed?"err":"okbox");
+    msg(failed?"同步已中止，请检查下方结果并重新预览":"一键同步完成",failed?"err":"okbox");
     await loadRecords();
-  }catch(e){msg(e.message,"err")}
+  }catch(e){invalidateSync();msg(e.message,"err")}
+  finally{
+    syncBusy=false;
+    for(const id of [...syncInputs,"sync-button"])$(id).disabled=false;
+  }
 }
 async function loadChanges(){
   try{

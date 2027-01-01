@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/steven754/InkDNS/internal/alidns"
 	"github.com/steven754/InkDNS/internal/store"
@@ -26,6 +27,7 @@ var indexHTML []byte
 var iconPNG []byte
 
 type Handler struct {
+	changes sync.Mutex // 同一进程内串行化记录变更与确认复查。
 	Store   *store.Store
 	Version string
 	// NewClient 可注入假实现（测试/截图）；nil 时用真实阿里云客户端。
@@ -125,13 +127,26 @@ func (h *Handler) Register(mux *http.ServeMux, prefix string) {
 	reg("/", h.index)
 	reg("/icon.png", h.icon)
 	reg("/api/status", h.apiStatus)
-	reg("/api/credentials", h.apiCredentials)
+	reg("/api/credentials", h.serialChanges(h.apiCredentials))
 	reg("/api/domains", h.apiDomains)
-	reg("/api/records", h.apiRecords)
-	reg("/api/records/batch-delete", h.apiBatchDelete)
+	reg("/api/records", h.serialChanges(h.apiRecords))
+	reg("/api/records/batch-delete", h.serialChanges(h.apiBatchDelete))
 	reg("/api/passnat/preview", h.apiPassnatPreview)
-	reg("/api/passnat/execute", h.apiPassnatExecute)
+	reg("/api/passnat/execute", h.serialChanges(h.apiPassnatExecute))
 	reg("/api/changes", h.apiChanges)
+}
+
+func (h *Handler) serialChanges(fn http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			h.changes.Lock()
+			defer h.changes.Unlock()
+			if r.Context().Err() != nil {
+				return
+			}
+		}
+		fn(w, r)
+	}
 }
 
 func writeJSON(w http.ResponseWriter, v interface{}) {
@@ -412,160 +427,6 @@ func errText(err error) string {
 		return ""
 	}
 	return err.Error()
-}
-
-// ---- 一键同步（A 记录指向目标 IP，如 PassNAT 穿透节点） ----
-
-type passnatRequest struct {
-	Domain string `json:"domain"`
-	RR     string `json:"rr"`
-	IP     string `json:"ip"`
-	TTL    int    `json:"ttl"`
-}
-
-type planItem struct {
-	Kind     string `json:"kind"` // add/update/delete/keep/warn
-	RecordID string `json:"recordId,omitempty"`
-	Text     string `json:"text"`
-}
-
-// planPassnat 对比现有记录生成变更计划：
-// 已有正确 A 记录→keep；A 值不对→update 第一条、delete 多余 A；
-// CNAME/AAAA 与 A 冲突→delete；其他类型（TXT/MX 等）不碰只 warn；
-// 没有任何同名记录→add。
-func planPassnat(records []alidns.Record, req passnatRequest) []planItem {
-	var plan []planItem
-	var aRecords []alidns.Record
-	for _, rec := range records {
-		if !strings.EqualFold(rec.RR, req.RR) {
-			continue
-		}
-		switch strings.ToUpper(rec.Type) {
-		case "A":
-			aRecords = append(aRecords, rec)
-		case "CNAME", "AAAA":
-			plan = append(plan, planItem{Kind: "delete", RecordID: rec.RecordID,
-				Text: fmt.Sprintf("删除冲突 %s.%s %s → %s（与 A 记录冲突）", req.RR, req.Domain, rec.Type, rec.Value)})
-		default:
-			plan = append(plan, planItem{Kind: "warn", RecordID: rec.RecordID,
-				Text: fmt.Sprintf("保留 %s.%s %s → %s（不冲突，不动）", req.RR, req.Domain, rec.Type, rec.Value)})
-		}
-	}
-	if len(aRecords) == 0 {
-		plan = append([]planItem{{Kind: "add",
-			Text: fmt.Sprintf("新增 %s.%s A → %s（TTL %d）", req.RR, req.Domain, req.IP, req.TTL)}}, plan...)
-		return plan
-	}
-	first := aRecords[0]
-	if first.Value == req.IP {
-		plan = append([]planItem{{Kind: "keep", RecordID: first.RecordID,
-			Text: fmt.Sprintf("已正确 %s.%s A → %s，无需修改", req.RR, req.Domain, req.IP)}}, plan...)
-	} else {
-		plan = append([]planItem{{Kind: "update", RecordID: first.RecordID,
-			Text: fmt.Sprintf("修正 %s.%s A %s → %s（TTL %d）", req.RR, req.Domain, first.Value, req.IP, req.TTL)}}, plan...)
-	}
-	for _, extra := range aRecords[1:] {
-		plan = append(plan, planItem{Kind: "delete", RecordID: extra.RecordID,
-			Text: fmt.Sprintf("删除多余 %s.%s A → %s（只保留一条指向目标 IP）", req.RR, req.Domain, extra.Value)})
-	}
-	return plan
-}
-
-func (h *Handler) passnatPlan(r *http.Request) (alidns.API, passnatRequest, []planItem, error) {
-	var req passnatRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		return nil, req, nil, errors.New("请求格式错误")
-	}
-	req.RR = strings.TrimSpace(req.RR)
-	req.IP = strings.TrimSpace(req.IP)
-	if req.TTL == 0 {
-		req.TTL = 600
-	}
-	if req.Domain == "" || !rrPattern.MatchString(req.RR) {
-		return nil, req, nil, errors.New("域名或子域名格式不对")
-	}
-	ip := net.ParseIP(req.IP)
-	if ip == nil || ip.To4() == nil {
-		return nil, req, nil, errors.New("目标必须是 IPv4 地址")
-	}
-	if req.TTL < 60 || req.TTL > 86400 {
-		return nil, req, nil, errors.New("TTL 需在 60–86400 秒之间")
-	}
-	api, _, err := h.client()
-	if err != nil {
-		return nil, req, nil, err
-	}
-	records, err := api.DescribeDomainRecords(req.Domain)
-	if err != nil {
-		return nil, req, nil, err
-	}
-	return api, req, planPassnat(records, req), nil
-}
-
-func (h *Handler) apiPassnatPreview(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	_, req, plan, err := h.passnatPlan(r)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeJSON(w, map[string]interface{}{"request": req, "plan": plan})
-}
-
-func (h *Handler) apiPassnatExecute(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	// 执行时重新拉取记录重新算计划，避免预览后记录已被别人改动。
-	api, req, plan, err := h.passnatPlan(r)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	type result struct {
-		planItem
-		OK    bool   `json:"ok"`
-		Error string `json:"error,omitempty"`
-	}
-	results := []result{}
-	// 先删冲突（CNAME 在时加 A 会被阿里云拒绝），再新增/修正。
-	ordered := append([]planItem{}, plan...)
-	sortPlan(ordered)
-	for _, item := range ordered {
-		if item.Kind == "keep" || item.Kind == "warn" {
-			results = append(results, result{planItem: item, OK: true})
-			continue
-		}
-		var opErr error
-		switch item.Kind {
-		case "delete":
-			opErr = api.DeleteDomainRecord(item.RecordID)
-		case "add":
-			_, opErr = api.AddDomainRecord(req.Domain, req.RR, "A", req.IP, req.TTL, "default")
-		case "update":
-			opErr = api.UpdateDomainRecord(item.RecordID, req.RR, "A", req.IP, req.TTL, "default")
-		}
-		h.Store.AppendChange(store.Change{Actor: actorOf(r), Action: "passnat-" + item.Kind,
-			Domain: req.Domain, Detail: item.Text, OK: opErr == nil, Error: errText(opErr)})
-		results = append(results, result{planItem: item, OK: opErr == nil, Error: errText(opErr)})
-		if opErr != nil {
-			break
-		}
-	}
-	writeJSON(w, map[string]interface{}{"request": req, "results": results})
-}
-
-func sortPlan(plan []planItem) {
-	rank := map[string]int{"delete": 0, "add": 1, "update": 1, "keep": 2, "warn": 2}
-	for i := 1; i < len(plan); i++ {
-		for j := i; j > 0 && rank[plan[j].Kind] < rank[plan[j-1].Kind]; j-- {
-			plan[j], plan[j-1] = plan[j-1], plan[j]
-		}
-	}
 }
 
 func (h *Handler) apiChanges(w http.ResponseWriter, r *http.Request) {

@@ -53,7 +53,7 @@ func (f *fakeAPI) DeleteDomainRecord(recordID string) error {
 	return nil
 }
 
-func setup(t *testing.T, fake *fakeAPI) http.Handler {
+func setup(t *testing.T, fake alidns.API) http.Handler {
 	t.Helper()
 	st := store.New(t.TempDir())
 	if err := st.SaveCredentials(store.Credentials{ID: "LTAI1234567890abcd", Secret: "s3cret"}); err != nil {
@@ -122,6 +122,7 @@ func TestPassnatSyncFixAndConflict(t *testing.T) {
 	}
 	var preview struct {
 		Plan []planItem `json:"plan"`
+		ID   string     `json:"planId"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &preview)
 	kinds := map[string]int{}
@@ -131,12 +132,13 @@ func TestPassnatSyncFixAndConflict(t *testing.T) {
 	if kinds["update"] != 1 || kinds["delete"] != 1 || kinds["warn"] != 1 {
 		t.Fatalf("计划不对: %+v", preview.Plan)
 	}
+	body["planId"] = preview.ID
 	rec = req(h, "POST", "/app/inkdns/api/passnat/execute", body, admin)
 	if rec.Code != 200 {
 		t.Fatalf("execute %d %s", rec.Code, rec.Body)
 	}
-	// 先删冲突再修正
-	if len(fake.calls) != 2 || fake.calls[0] != "delete:r2" || fake.calls[1] != "update:r1:203.0.113.23" {
+	// 先确保目标 A 更新成功，再清理预览中的多余项
+	if len(fake.calls) != 2 || fake.calls[1] != "delete:r2" || fake.calls[0] != "update:r1:203.0.113.23" {
 		t.Fatalf("执行顺序不对: %v", fake.calls)
 	}
 	// TXT 和 www 没动
@@ -163,8 +165,8 @@ func TestPassnatSyncFixAndConflict(t *testing.T) {
 func TestPassnatAddAndValidation(t *testing.T) {
 	fake := &fakeAPI{}
 	h := setup(t, fake)
-	rec := req(h, "POST", "/app/inkdns/api/passnat/execute",
-		map[string]interface{}{"domain": "example.cn", "rr": "nas", "ip": "203.0.113.23"}, admin)
+	body := syncPreviewBody(t, h)
+	rec := req(h, "POST", "/app/inkdns/api/passnat/execute", body, admin)
 	if rec.Code != 200 || len(fake.records) != 1 || fake.records[0].Type != "A" {
 		t.Fatalf("新增失败 %d %+v", rec.Code, fake.records)
 	}
