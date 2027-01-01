@@ -58,7 +58,7 @@ func main() {
 		{RecordID: "r4", RR: "@", Type: "MX", Value: "mx1.qiye.aliyun.com", TTL: 600, Line: "default", Status: "ENABLE"},
 		{RecordID: "r5", RR: "@", Type: "TXT", Value: "v=spf1 include:spf.qiye.aliyun.com -all", TTL: 600, Line: "default", Status: "ENABLE"},
 	}}
-	h := web.New(st, "0.1.2")
+	h := web.New(st, "0.1.3")
 	h.NewClient = func(id, secret string) alidns.API { return fake }
 	mux := http.NewServeMux()
 	h.Register(mux, "")

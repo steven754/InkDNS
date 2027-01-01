@@ -25,8 +25,8 @@ const (
 )
 
 type Domain struct {
-	DomainName string `json:"domainName"`
-	RecordCount int   `json:"recordCount"`
+	DomainName  string `json:"domainName"`
+	RecordCount int    `json:"recordCount"`
 }
 
 type Record struct {
